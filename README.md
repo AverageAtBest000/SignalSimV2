@@ -1,5 +1,11 @@
 # Signal Processing Simulator
 
+![Language](https://img.shields.io/badge/language-Python-blue)
+![Python](https://img.shields.io/badge/python-3.12%2B-informational)
+![Dependencies](https://img.shields.io/badge/dependencies-NumPy%20%7C%20SciPy%20%7C%20Matplotlib-013243?logo=numpy)
+![Tests](https://img.shields.io/badge/tests-pytest-0A9EDC?logo=pytest)
+![License](https://img.shields.io/badge/license-GPL--3.0-green)
+
 This project lets an experimenter design and pre-plan a simulated analog-to-digital signal path. Using the classes in this repo, you can generate a PMT signal and run it through cables, splitters, amplifiers, discriminators and a digitizer. The ```CircuitAnalyzer``` class measures the signal at each stage and reports how much amplitude, area and timing is lost along the way.
 
 ## Getting Started
