@@ -1,10 +1,9 @@
 """
 Detailed example circuit: a typical PMT readout chain.
 
-    PMT ──20 m RG-58──▶ Amplifier (x10) ──▶ Splitter ─┬─ 1 m ──▶ Leading-edge discriminator
-                                                       │          Constant-fraction discriminator
-                                                       │
-                                                       └─ 5 m (wrong cable: 75 ohm) ──▶ Terminator ──▶ Digitizer
+    PMT -> 20 m RG-58 -> Amplifier (x10) -> Splitter
+    Splitter output 1 -> 1 m RG-58 -> Leading-edge and constant-fraction discriminators
+    Splitter output 2 -> 5 m RG-59 (wrong cable: 75 ohm) -> Terminator -> Digitizer
 
 The PMT sits in the detector and the electronics sit in a rack, so the signal first travels
 down a long cable to a fast amplifier. A resistive splitter then sends one copy to the timing
@@ -37,7 +36,6 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 import numpy as np
 
-# ComponentClasses lives in the repository root, one folder up from demo/.
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from ComponentClasses import (
@@ -53,65 +51,48 @@ from ComponentClasses import (
     Terminator,
 )
 
-# ============================================================================================
-# Settings: change these to explore the circuit
-# ============================================================================================
 
 RANDOM_SEED = 7
 
-# Time record: 400 ns sampled every 20 ps. Cables need evenly spaced time arrays.
-# RG-58 delays the signal by about 5 ns per meter, so the record must be long enough for the
-# last event to get through 20 m + 5 m of cable (about 126 ns).
 RECORD_LENGTH_S = 400e-9
 NUM_SAMPLES = 20_001
 
-# Events: (arrival time in seconds, mean number of photo-electrons).
-# Different sizes make the leading-edge discriminator's time walk visible.
 EVENTS = [
     (40e-9, 20),
     (110e-9, 60),
     (180e-9, 200),
 ]
-POLARITY = -1                 # PMT anode pulses are negative
+POLARITY = -1
 
-# Scintillator light (sets the overall pulse shape) and single photo-electron response.
 TAU_FALL, TAU_RISE = 2.1e-9, 0.9e-9
 TAU_FALL_SPE, TAU_RISE_SPE = 6e-9, 2e-9
 TRANSIT_TIME_SPREAD_FWHM = 0.5e-9
 
-# Cables. RG-58: 50 ohm, velocity factor 0.66, about 0.15 dB/m at 100 MHz.
-#         RG-59: 75 ohm, velocity factor 0.66, about 0.11 dB/m at 100 MHz.
 RG58 = dict(characteristic_impedance=50.0, velocity_factor=0.66, attenuation_db_per_m=0.15)
 RG59 = dict(characteristic_impedance=75.0, velocity_factor=0.66, attenuation_db_per_m=0.11)
 PMT_CABLE_LENGTH_M = 20.0
 TIMING_CABLE_LENGTH_M = 1.0
 DIGITIZER_CABLE_LENGTH_M = 5.0
-# The deliberate mistake. Set this to RG58 to see the echo disappear.
 DIGITIZER_CABLE_TYPE = RG59
 
-# Fast amplifier.
 AMP_GAIN = 10.0
 AMP_BANDWIDTH_HZ = 300e6
 AMP_INPUT_NOISE_RMS = 0.3e-3
 AMP_RAILS = (-2.0, 2.0)
 
-# Discriminators (thresholds are in volts at the discriminator input).
 LED_THRESHOLD = -15e-3
 CFD_FRACTION = 0.3
 CFD_DELAY_S = 2.0e-9
-CFD_ARM_THRESHOLD = 10e-3     # magnitude; polarity is handled by the CFD
+CFD_ARM_THRESHOLD = 10e-3
 
-# Digitizer: 1 GS/s, 10 bits over -1 V to +0.2 V.
 DIGITIZER_RATE_HZ = 1e9
 DIGITIZER_BITS = 10
 DIGITIZER_RANGE = (-1.0, 0.2)
 
-# Analyzer: baseline is measured before the first event.
 BASELINE_WINDOW = (0.0, 30e-9)
 
 
 def build_signal(time_array, generator):
-    """Sum one PMT pulse per event. Each event gets its own seed so results are repeatable."""
     seeds = np.random.SeedSequence(RANDOM_SEED).generate_state(len(EVENTS))
     pmt_open_circuit = np.zeros_like(time_array)
 
@@ -135,7 +116,6 @@ def build_signal(time_array, generator):
 def run_chain():
     time_array = np.linspace(0.0, RECORD_LENGTH_S, NUM_SAMPLES)
 
-    # ---- Components ------------------------------------------------------------------------
     generator = Generator(output_impedance=50.0)
     pmt_cable = Cable(length_m=PMT_CABLE_LENGTH_M, **RG58)
     amplifier = Amplifier(
@@ -149,7 +129,6 @@ def run_chain():
         high_cutoff_freq=AMP_BANDWIDTH_HZ,
         random_seed=RANDOM_SEED,
     )
-    # 16.67 ohm in each arm makes a matched 50 ohm, 3-port resistive splitter.
     splitter = Splitter(50 / 3, 50 / 3, 50 / 3)
     timing_cable = Cable(length_m=TIMING_CABLE_LENGTH_M, **RG58)
     digitizer_cable = Cable(length_m=DIGITIZER_CABLE_LENGTH_M, **DIGITIZER_CABLE_TYPE)
@@ -160,18 +139,14 @@ def run_chain():
                                         armed_threshold=CFD_ARM_THRESHOLD,
                                         input_impedance=discriminator_input_impedance)
     digitizer = Digitizer(input_impedance=50.0)
-    # The digitizer's input resistor terminates the cable.
     digitizer_termination = Terminator(impedance=digitizer.input_impedance)
 
-    # ---- 1. PMT ----------------------------------------------------------------------------
     pmt_open_circuit = build_signal(time_array, generator)
 
-    # What a 50 ohm scope would show right at the PMT: the reference for every loss figure.
     _, pmt_into_50 = Connector.connect(time_array, pmt_open_circuit,
                                        source_impedance=generator.output_impedance,
                                        load_impedance=50.0)
 
-    # ---- 2. 20 m cable to the amplifier (open circuit in, loaded out) ----------------------
     _, amp_input = pmt_cable.propagation(
         time_array=time_array,
         open_circuit_voltage_array=pmt_open_circuit,
@@ -181,21 +156,16 @@ def run_chain():
         max_round_trips=5,
     )
 
-    # ---- 3. Amplifier (loaded in, open circuit out) ----------------------------------------
     _, amp_open_circuit = amplifier.amplify(time_array, amp_input, signal_baseline=0.0)
 
-    # ---- 4. Splitter (open circuit in, two open-circuit outputs) ---------------------------
     _, timing_open_circuit, timing_source_z, digitizer_open_circuit, digitizer_source_z = splitter.split(
         time_array,
         amp_open_circuit,
-        # A long cable looks like its characteristic impedance to the splitter at first,
-        # but the splitter model is resistive (DC), so use what each cable ends in.
         load_1_impedance=discriminator_input_impedance,
         load_2_impedance=digitizer.input_impedance,
         source_impedance=amplifier.output_impedance,
     )
 
-    # ---- 5a. Timing branch: 1 m cable into the discriminators -------------------------------
     _, discriminator_input = timing_cable.propagation(
         time_array=time_array,
         open_circuit_voltage_array=timing_open_circuit,
@@ -204,12 +174,9 @@ def run_chain():
         signal_baseline=0.0,
         max_round_trips=5,
     )
-    # In hardware the two discriminators would sit behind a fan-out; here both look at the
-    # same waveform so their timing can be compared directly.
     led_lead_idx, led_times, led_trail_idx, led_trail_times = led.apply(time_array, discriminator_input)
     cfd_idx, cfd_times = cfd.apply(time_array, discriminator_input, signal_baseline=0.0, polarity=POLARITY)
 
-    # ---- 5b. Digitizer branch: 5 m of the wrong cable, terminated by the digitizer --------
     _, digitizer_input = digitizer_termination.apply_reflection(
         cable=digitizer_cable,
         time_array=time_array,
@@ -229,7 +196,6 @@ def run_chain():
         random_seed=RANDOM_SEED,
     )
 
-    # ---- 6. Measure every stage ------------------------------------------------------------
     analyzer = CircuitAnalyzer()
     common = dict(polarity=POLARITY, baseline_window=BASELINE_WINDOW)
 
@@ -266,7 +232,6 @@ def run_chain():
         led_trail_times=led_trail_times,
         cfd_times=cfd_times,
         timing_source_z=timing_source_z,
-        # Time for a pulse to reach the discriminators: 20 m + 1 m of cable.
         timing_cable_delay=pmt_cable.calculate_delay() + timing_cable.calculate_delay(),
         digitizer_cable_delay=pmt_cable.calculate_delay() + digitizer_cable.calculate_delay(),
         digitizer_cable_round_trip=2 * digitizer_cable.calculate_delay(),
@@ -275,17 +240,11 @@ def run_chain():
     )
 
 
-# ============================================================================================
-# Reporting
-# ============================================================================================
-
 def arrival_times(results):
-    """When each event's pulse starts at the discriminator input (true time + cable delay)."""
     return np.array([event_time for event_time, _ in EVENTS]) + results["timing_cable_delay"]
 
 
 def match_to_events(measured_times, arrivals, window=30e-9):
-    """For each arrival, return the first measured time within `window` after it (or NaN)."""
     matched = []
     for arrival in arrivals:
         candidates = measured_times[(measured_times >= arrival) & (measured_times < arrival + window)]
@@ -294,7 +253,6 @@ def match_to_events(measured_times, arrivals, window=30e-9):
 
 
 def format_snr(value):
-    # A noiseless stage (or a quantized flat baseline) has zero baseline RMS: SNR is infinite.
     return f"{value:>8.0f}" if np.isfinite(value) else f"{'-':>8}"
 
 
@@ -308,7 +266,6 @@ def print_summary(results):
     print(f"Splitter output impedances: timing {results['timing_source_z']:.1f} ohm, "
           f"digitizer {results['digitizer_source_z']:.1f} ohm")
 
-    # ---- Stage-by-stage losses, relative to the PMT seen by a 50 ohm load -------------------
     print("\nStage measurements (largest pulse) and change relative to 'PMT into 50 ohm':")
     header = f"{'Stage':<22}{'Peak (mV)':>10}{'Gain':>8}{'Delay (ns)':>12}{'Rise (ns)':>11}{'FWHM (ns)':>11}{'SNR':>8}"
     print(header)
@@ -326,7 +283,6 @@ def print_summary(results):
               f"{format_snr(m['signal_to_noise_ratio'])}")
     print("(SNR '-' means the stage has no noise, so its baseline RMS is zero.)")
 
-    # ---- Reflections at the digitizer --------------------------------------------------------
     reflection = analyzer.stages["Digitizer input"]["reflection_information"]
     load_gamma = reflection["load_reflection_coefficient"]
     source_gamma = reflection["source_reflection_coefficient"]
@@ -337,14 +293,12 @@ def print_summary(results):
     print(f"  -> an echo of {load_gamma * source_gamma * 100:.1f}% of each pulse arrives "
           f"{results['digitizer_cable_round_trip'] * ns:.1f} ns after it")
 
-    # ---- Digitizer ---------------------------------------------------------------------------
     digitizer_info = analyzer.stages["Digitized"]["digitizer_information"]
     lsb = (DIGITIZER_RANGE[1] - DIGITIZER_RANGE[0]) / 2 ** DIGITIZER_BITS
     print(f"\nDigitizer: {len(results['adc_codes'])} samples, LSB {lsb * 1e3:.2f} mV, "
           f"codes {digitizer_info['minimum_adc_code']}-{digitizer_info['maximum_adc_code']}, "
           f"{digitizer_info['clipped_sample_count']} clipped samples")
 
-    # ---- Per-event amplitude and timing ------------------------------------------------------
     arrivals = arrival_times(results)
     led_times = match_to_events(results["led_times"], arrivals)
     cfd_times = match_to_events(results["cfd_times"], arrivals)
@@ -378,26 +332,23 @@ def plot(results, save_path=None):
     event_times = np.array([e[0] for e in EVENTS]) * ns
 
     fig, axes = plt.subplots(4, 1, figsize=(12, 13), sharex=False)
-    fig.suptitle("Detailed example circuit: PMT → 20 m cable → amplifier → splitter → discriminators / digitizer")
+    fig.suptitle("Example Circuit", fontsize="x-large")
 
-    # ---- Panel 1: the signal along the chain -------------------------------------------------
     ax = axes[0]
     ax.plot(t, results["pmt_into_50"] * 1e3, label="PMT into 50 Ω")
     ax.plot(t, results["amp_input"] * 1e3, label="Amplifier input (after 20 m)")
     ax.plot(t, results["discriminator_input"] * 1e3, label="Discriminator input (x10, split, 1 m)")
-    for event_time in event_times:
-        ax.axvline(event_time, color="grey", linestyle=":", linewidth=1)
-    ax.set_title("Signal along the chain (dotted lines: true event times; each cable adds about 5 ns/m)")
+    for i, event_time in enumerate(event_times):
+        ax.axvline(event_time, color="grey", linestyle=":", linewidth=1, label="Event time" if i == 0 else None)
+    ax.set_title("Signal Along the Chain")
     ax.set_ylabel("Voltage (mV)")
     ax.legend(loc="lower left")
 
-    # ---- Panel 2: constant-fraction discriminator, events aligned on arrival ---------------
     ax = axes[1]
     window = (-2, 15)
     arrivals = arrival_times(results)
     cfd_times = match_to_events(results["cfd_times"], arrivals)
     signal = results["discriminator_input"]
-    # Rebuild the CFD's internal bipolar signal for display: delayed input minus f x input.
     cfd_shaped = (np.interp(results["time_array"] - CFD_DELAY_S, results["time_array"], signal, left=0.0)
                   - CFD_FRACTION * signal)
     for i, ((_, photoelectrons), arrival, cfd_t) in enumerate(zip(EVENTS, arrivals, cfd_times)):
@@ -407,15 +358,14 @@ def plot(results, save_path=None):
                         label=f"Event {i + 1}: {photoelectrons} PE")
         if np.isfinite(cfd_t):
             ax.plot((cfd_t - arrival) * ns, 0, "D", color=line.get_color())
+    ax.plot([], [], "D", color="grey", label="CFD fires")
     ax.axhline(0, color="grey", linewidth=0.8)
     ax.set_xlim(window)
-    ax.set_title(f"CFD shaped signal (input delayed {CFD_DELAY_S * ns:.0f} ns − {CFD_FRACTION} × input), "
-                 "scaled to each pulse's height: ◆ zero crossings line up")
-    ax.set_xlabel("Time after the pulse arrives (ns)")
-    ax.set_ylabel("Shaped / pulse height")
+    ax.set_title("Constant-Fraction Discriminator")
+    ax.set_xlabel("Time after pulse arrival (ns)")
+    ax.set_ylabel("Shaped signal / peak")
     ax.legend(loc="lower left", fontsize="small")
 
-    # ---- Panel 3: timing per event, aligned on when each pulse arrives ---------------------
     ax = axes[2]
     window = (-2, 15)
     arrivals = arrival_times(results)
@@ -429,34 +379,33 @@ def plot(results, save_path=None):
             ax.plot((led_t - arrival) * ns, LED_THRESHOLD * 1e3, "o", color=line.get_color())
         if np.isfinite(cfd_t):
             ax.axvline((cfd_t - arrival) * ns, color=line.get_color(), linestyle="-.", linewidth=1)
-    ax.axhline(LED_THRESHOLD * 1e3, color="tab:red", linestyle="--", linewidth=1)
+    ax.plot([], [], "o", color="grey", label="LED fires")
+    ax.plot([], [], color="grey", linestyle="-.", linewidth=1, label="CFD fires")
+    ax.axhline(LED_THRESHOLD * 1e3, color="tab:red", linestyle="--", linewidth=1, label="Threshold")
     ax.set_xlim(window)
-    ax.set_title("Leading-edge discriminator: ● fires earlier on big pulses (time walk); dash-dot: CFD fire times")
-    ax.set_xlabel("Time after the pulse arrives (ns)")
+    ax.set_title("Leading-Edge Discriminator")
+    ax.set_xlabel("Time after pulse arrival (ns)")
     ax.set_ylabel("Voltage (mV)")
     ax.legend(loc="lower left", fontsize="small")
 
-    # ---- Panel 4: digitizer, with a zoom on the echo of the largest pulse ------------------
     ax = axes[3]
     digitized_t = results["digitized_time"] * ns
-    ax.plot(t, results["digitizer_input"] * 1e3, color="tab:blue", label="Digitizer input (analog)")
+    ax.plot(t, results["digitizer_input"] * 1e3, color="tab:blue", label="Analog input")
     ax.step(digitized_t, results["reconstructed_voltage"] * 1e3, where="mid",
-            color="black", label=f"Digitized ({DIGITIZER_RATE_HZ / 1e9:.0f} GS/s, {DIGITIZER_BITS} bit)")
-    ax.set_title(f"Digitizer branch: {DIGITIZER_CABLE_TYPE['characteristic_impedance']:.0f} Ω cable "
-                 "into a 50 Ω input (inset: echo of the largest pulse)")
+            color="black", label=f"Digitized ({DIGITIZER_RATE_HZ / 1e9:.0f} GS/s, {DIGITIZER_BITS}-bit)")
+    ax.set_title("Digitizer")
     ax.set_ylabel("Voltage (mV)")
     ax.legend(loc="upper left")
 
     largest_arrival = (EVENTS[-1][0] + results["digitizer_cable_delay"]) * ns
     echo_time = largest_arrival + results["digitizer_cable_round_trip"] * ns
-    # The inset sits in the quiet first part of the record, before any pulse arrives.
     inset = ax.inset_axes([0.05, 0.1, 0.33, 0.5])
     inset.plot(t, results["digitizer_input"] * 1e3, color="tab:blue")
     inset.step(digitized_t, results["reconstructed_voltage"] * 1e3, where="mid", color="black")
     inset.axvline(echo_time, color="tab:red", linestyle=":", linewidth=1)
     inset.set_xlim(echo_time - 15, echo_time + 30)
     inset.set_ylim(-15, 5)
-    inset.set_title("echo, one round trip later", fontsize="small")
+    inset.set_title("Cable echo", fontsize="small")
     inset.tick_params(labelsize="small")
     inset.grid(True, alpha=0.3)
     ax.indicate_inset_zoom(inset, edgecolor="tab:red")

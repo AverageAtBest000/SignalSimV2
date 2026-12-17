@@ -28,12 +28,11 @@ This project lets an experimenter design and pre-plan a simulated analog-to-digi
    ```bash
    pip install -r requirements.txt
    ```
-4. **To run the example circuits:**
+4. **To run the example circuit:**
    ```bash
-   python3 main.py                        # simple: PMT -> splitter -> digitizer
-   python3 demo/ExampleCircuit.py         # detailed: full readout chain, see below
+   python3 demo/ExampleCircuit.py
    ```
-   The detailed example simulates a typical PMT readout chain:
+   The example simulates a typical PMT readout chain:
 
    ```
    PMT ──20 m RG-58──▶ Amplifier (x10) ──▶ Splitter ─┬─ 1 m ──▶ Leading-edge + constant-fraction discriminators
@@ -49,27 +48,45 @@ This project lets an experimenter design and pre-plan a simulated analog-to-digi
    pytest
    ```
 
+## Project Layout
+
+```
+ComponentClasses/
+├── sources/         SignalGenerator.py
+├── interconnect/    Cable.py, Connector.py, Splitter.py, Terminators.py
+├── electronics/     Amplifier.py, LeadingEdgeDiscriminator.py, ConstantFractionDiscriminator.py, Digitizer.py
+└── analysis/        CircuitAnalyzer.py
+demo/                ExampleCircuit.py and a picture of its results
+tests/               one test file per component, plus a whole-chain test
+```
+
+The folders follow the signal: it starts at a **source**, travels through passive **interconnect** (cables, splitters, connectors, terminators), is processed by active **electronics**, and is measured by **analysis** tools. Every class can still be imported straight from the package, wherever its file lives:
+
+```python
+from ComponentClasses import Generator, Cable, Amplifier, Digitizer
+```
+
 ## Class Overviews
 
-| File Name | Class | Code Summary | Impact |
-|-----------|-------|--------------|--------|
-| ```SignalGenerator``` | ```Generator``` | Creates a synthetic PMT signal (a single event or a train of events) | This is the simulated signal |
-| ```Cable``` | ```Cable``` | Simulates a coaxial cable with customizable length, velocity factor, loss and impedance | Delays the signal, reduces its amplitude in proportion to the cable's length (more at high frequencies), and adds reflections when the ends are mismatched |
-| ```Splitter``` | ```Splitter``` | Simulates a resistive splitter that divides one input signal into two | Reduces the signal's amplitude depending on the resistor values. Does not change the timing/shape |
-| ```Connector``` | ```Connector``` | Calculates how much voltage is lost when a source is plugged into a load (a voltage divider) | Reduces the amplitude; a badly mismatched load can flatten the pulse |
-| ```Terminators``` | ```Terminator``` | Represents a terminating resistor and controls how much of a signal bounces back down a cable | May add reflections to the waveform |
-| ```Amplifier``` | ```Amplifier``` | Increases the amplitude of a signal by a given gain, with optional noise, filtering, saturation and slew-rate limits | Increases signal amplitude and may affect how fast the signal rises |
-| ```LeadingEdgeDiscriminator``` | ```EdgeDiscriminator``` | Finds the moments an input signal goes above (and back below) a threshold | Causes timing walk because it triggers at different moments depending on signal size/noise level, and discards amplitude information |
-| ```ConstantFractionDiscriminator``` | ```ConstantFractionDiscriminator``` | Finds the moment a pulse reaches a fixed fraction of its own height | Gives timing that does not depend on pulse amplitude, and discards amplitude information |
-| ```Digitizer``` | ```Digitizer``` | Takes in an analog signal and returns a digitized waveform | Discretizes the time and voltage of a signal, and may clip it |
-| ```CircuitAnalyzer``` | ```CircuitAnalyzer``` | Records the signal at each stage and measures peak, area, rise/fall time, delay and reflections | Does not change the signal; reports losses between stages |
-| ```__init__``` | | Imports every class in one place so they can be used with ```from ComponentClasses import ...``` | |
+| File | Class | Code Summary | Impact |
+|------|-------|--------------|--------|
+| ```sources/SignalGenerator``` | ```Generator``` | Creates a synthetic PMT signal (a single event or a train of events) | This is the simulated signal |
+| ```interconnect/Cable``` | ```Cable``` | Simulates a coaxial cable with customizable length, velocity factor, loss and impedance | Delays the signal, reduces its amplitude in proportion to the cable's length (more at high frequencies), and adds reflections when the ends are mismatched |
+| ```interconnect/Splitter``` | ```Splitter``` | Simulates a resistive splitter that divides one input signal into two | Reduces the signal's amplitude depending on the resistor values. Does not change the timing/shape |
+| ```interconnect/Connector``` | ```Connector``` | Calculates how much voltage is lost when a source is plugged into a load (a voltage divider) | Reduces the amplitude; a badly mismatched load can flatten the pulse |
+| ```interconnect/Terminators``` | ```Terminator``` | Represents a terminating resistor and controls how much of a signal bounces back down a cable | May add reflections to the waveform |
+| ```electronics/Amplifier``` | ```Amplifier``` | Increases the amplitude of a signal by a given gain, with optional noise, filtering, saturation and slew-rate limits | Increases signal amplitude and may affect how fast the signal rises |
+| ```electronics/LeadingEdgeDiscriminator``` | ```EdgeDiscriminator``` | Finds the moments an input signal goes above (and back below) a threshold | Causes timing walk because it triggers at different moments depending on signal size/noise level, and discards amplitude information |
+| ```electronics/ConstantFractionDiscriminator``` | ```ConstantFractionDiscriminator``` | Finds the moment a pulse reaches a fixed fraction of its own height | Gives timing that does not depend on pulse amplitude, and discards amplitude information |
+| ```electronics/Digitizer``` | ```Digitizer``` | Takes in an analog signal and returns a digitized waveform | Discretizes the time and voltage of a signal, and may clip it |
+| ```analysis/CircuitAnalyzer``` | ```CircuitAnalyzer``` | Records the signal at each stage and measures peak, area, rise/fall time, delay and reflections | Does not change the signal; reports losses between stages |
+| ```__init__``` | | Each folder's ```__init__.py``` imports its classes, and the top-level one imports them all, so they can be used with ```from ComponentClasses import ...``` | |
 
 Classes were used in the development of the project in order to increase code maintainability.
 
 ## How to Use
 
-Every component works on a pair of NumPy arrays: an evenly spaced ```time_array``` (in seconds) and a ```voltage_array``` of the same length. Components hand signals to each other as *open-circuit (Thévenin) voltages* together with a source impedance, and the next component applies its own load. A typical chain looks like this (see ```main.py``` for the full example):
+Every component works on a pair of NumPy arrays: an evenly spaced ```time_array``` (in seconds) and a ```voltage_array``` of the same length. Components hand signals to each other as *open-circuit (Thévenin) voltages* together with a source impedance, and the next component applies its own load. A typical chain looks like this (see ```demo/ExampleCircuit.py``` for a full example):
 
 ```python
 import numpy as np
@@ -97,7 +114,7 @@ digitized_time, adc_codes, reconstructed_voltage, was_clipped = digitizer.digiti
 
 Record each stage with ```CircuitAnalyzer.record_stage()``` and call ```get_report()``` to see the measurements.
 
-## ```SignalGenerator.py```
+## ```sources/SignalGenerator.py```
 
 The ```SignalGenerator.py``` file contains the ```Generator``` class. Its method ```get_PMT_signal()``` returns a synthetic signal that is modeled after a photo-multiplier tube signal. To do this, we used a double exponential, initially represented as:
 
@@ -180,7 +197,7 @@ A for loop is then used to sum the signal produced by each photo-electron using 
 ```get_gaussian_signal()``` returns a plain Gaussian pulse, which is useful as a simple test signal.
 
 
-## ```Splitter.py```
+## ```interconnect/Splitter.py```
 The ```Splitter.py``` file contains the ```Splitter``` class. The ```Splitter``` class contains method ```split()```, which returns ```(time_array, open_circuit_output_1, output_impedance_1, open_circuit_output_2, output_impedance_2)```: an open-circuit voltage array for each branch, along with the impedance seen looking back into that branch, so that the load can be applied later. To do this, we first calculate the impedance of the source branch:
 
 $$
@@ -215,7 +232,7 @@ $$
 
 
 
-## ```Cable.py```
+## ```interconnect/Cable.py```
 The ```Cable.py``` file contains the ```Cable``` class. The ```Cable``` class contains method ```propagation()```, which takes in an unloaded, open circuit voltage array and returns the voltage seen across the load at the far end of the cable. Delay, frequency-dependent loss, reflections at both ends and an optional impedance discontinuity are taken into account. ```time_array``` must be evenly spaced.
 
 The one-way delay is:
@@ -264,7 +281,7 @@ $$
     V_{out}(t) = V_{baseline}\frac{Z_L}{Z_S + Z_L} + \Delta V_{load}(t)
 $$
 
-## ```Terminators.py```
+## ```interconnect/Terminators.py```
 The ```Terminators.py``` file contains the ```Terminator``` class, which stores a termination impedance. ```get_ref_coefficient()``` returns its reflection coefficient against a cable's characteristic impedance (1 for an open circuit):
 
 $$
@@ -273,14 +290,14 @@ $$
 
 ```apply_reflection()``` runs a signal through a ```Cable``` with the terminator as the load, using ```Cable.propagation()``` described above.
 
-## ```Connector.py```
+## ```interconnect/Connector.py```
 The ```Connector.py``` file contains the ```Connector``` class. The ```Connector``` class contains method ```connect()```, which takes in an unloaded, open circuit voltage array and returns a signal loaded with the load impedance. Reflections and attenuation are not taken into account. As a result, this class simply acts as a voltage divider:
 
 $$
    V_{loaded}(t) = V_{in}(t) \frac{ Z_{load} }{ Z_{load} + Z_{source} }
 $$
 
-## ```Amplifier.py```
+## ```electronics/Amplifier.py```
 The ```Amplifier.py``` file contains the ```Amplifier``` class. The ```Amplifier``` class contains method ```amplify()```, which takes in a loaded voltage array and returns an open circuit Thévenin voltage signal. To do this, we first remove the baseline and apply the gain passed in by the user:
 
 $$
@@ -302,7 +319,7 @@ The full processing order is:
 5. ```output_baseline``` is added and the output is limited to ```[min_voltage_out, max_voltage_out]```. By default the limit is a hard clip, so the gain is exact anywhere between the rails; pass ```saturation_knee``` (between 0 and 1) to stay linear up to that fraction of the headroom and then roll off smoothly into the rail. Infinite rails mean no limit.
 6. Finally, the slew-rate limits are applied.
 
-## ```LeadingEdgeDiscriminator.py```
+## ```electronics/LeadingEdgeDiscriminator.py```
 The ```LeadingEdgeDiscriminator.py``` file contains the ```EdgeDiscriminator``` class. Its method ```apply()``` takes in a voltage array and returns ```(lead_indices, lead_times, trail_indices, trail_times)```.
 
 A **leading edge** is recorded the first time the signal reaches ```threshold``` while the discriminator is not triggered. The discriminator then stays triggered until the signal falls back past the threshold by ```hysteresis``` volts (10% of $|threshold|$ by default; pass 0 to disable). This stops noise on an edge from producing a burst of triggers. The **trailing edge** is reported at the last threshold crossing before the signal fell past that release level, so the pulse width is still measured at the threshold.
@@ -315,7 +332,7 @@ $$
 
 Because the threshold is fixed, a large pulse crosses it earlier on its rising edge than a small pulse with the same start time. This amplitude-dependent shift is called *time walk*.
 
-## ```ConstantFractionDiscriminator.py```
+## ```electronics/ConstantFractionDiscriminator.py```
 The ```ConstantFractionDiscriminator.py``` file contains the ```ConstantFractionDiscriminator``` class. The ```ConstantFractionDiscriminator``` class contains method ```apply()```, which takes in a loaded voltage array and returns ```(crossing_indexes, crossing_times)```. We start the process by removing the signal baseline:
 
 $$
@@ -332,7 +349,7 @@ $V_{CFD}$ crosses zero when the delayed pulse equals $f$ times the current pulse
 
 To ignore noise, the discriminator only *arms* while $V_{pulse}$ is past ```armed_threshold``` (in the direction given by ```polarity```). While armed, a zero crossing of $V_{CFD}$ (negative to positive for ```polarity = 1```, positive to negative for ```polarity = -1```) is recorded, with its time found by linear interpolation. After a crossing, the discriminator waits until $V_{pulse}$ falls back below the arming threshold before it can fire again. If the pulse drops below the arming threshold without a zero crossing, the discriminator disarms.
 
-## ```Digitizer.py```
+## ```electronics/Digitizer.py```
 The ```Digitizer.py``` file contains the ```Digitizer``` class, which stores the digitizer's ```input_impedance``` (50 Ω by default). Its method ```digitize()``` takes in a loaded voltage array and returns ```(discrete_times, ADC_codes, reconstructed_voltage, was_clipped)```.
 
 1. **Sampling.** Samples are taken every $1/f_s$ seconds (```sampling_rate_Hz```), starting ```sample_phase``` seconds after the first time in ```time_array```. A real digitizer's clock is not locked to the event, so ```sample_phase = "random"``` draws a uniformly random phase (seeded by ```random_seed```). The voltage at each sample time is linearly interpolated from the input, and ```dc_offset``` is added.
@@ -351,7 +368,7 @@ $$
 
 Triggering (```event_threshold```, ```polarity```, ```pre_trigger_time```, ```post_trigger_time```) is not implemented yet; passing any of these raises an error.
 
-## ```CircuitAnalyzer.py```
+## ```analysis/CircuitAnalyzer.py```
 The ```CircuitAnalyzer.py``` file contains the ```CircuitAnalyzer``` class, which records the signal at each stage of the chain and measures how it changes.
 
 * ```record_stage()``` stores a stage's waveform and measures it: baseline (given, the mean over ```baseline_window```, or the median of the record), baseline RMS, peak time and amplitude, pulse area, rise and fall times (between ```low_fraction``` and ```high_fraction``` of the peak, 10% and 90% by default), FWHM and signal-to-noise ratio. A record may contain several pulses (for example an event train); each is measured, and the top-level values describe the largest one. If ```characteristic_impedance``` and ```load_impedance``` are given, it also reports the reflection coefficients, reflected power fraction, return loss and VSWR. If ```adc_codes``` or ```was_clipped``` are given, it reports the ADC code range and the number and fraction of clipped samples.

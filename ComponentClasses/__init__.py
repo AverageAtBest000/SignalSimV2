@@ -1,11 +1,28 @@
+"""
+Components for simulating an analog-to-digital signal chain.
 
-from .Amplifier import Amplifier
-from .Cable import Cable
-from .ConstantFractionDiscriminator import ConstantFractionDiscriminator
-from .Digitizer import Digitizer
-from .LeadingEdgeDiscriminator import EdgeDiscriminator
-from .Splitter import Splitter
-from .Terminators import Terminator
-from .SignalGenerator import Generator
-from .Connector import Connector
-from .CircuitAnalyzer import CircuitAnalyzer
+Every class can be imported straight from the package, e.g.
+    from ComponentClasses import Generator, Cable, Amplifier
+
+    sources/       Generator
+    interconnect/  Cable, Connector, Splitter, Terminator
+    electronics/   Amplifier, EdgeDiscriminator, ConstantFractionDiscriminator, Digitizer
+    analysis/      CircuitAnalyzer
+"""
+from .sources import Generator
+from .interconnect import Cable, Connector, Splitter, Terminator
+from .electronics import Amplifier, ConstantFractionDiscriminator, Digitizer, EdgeDiscriminator
+from .analysis import CircuitAnalyzer
+
+__all__ = [
+    "Generator",
+    "Cable",
+    "Connector",
+    "Splitter",
+    "Terminator",
+    "Amplifier",
+    "ConstantFractionDiscriminator",
+    "Digitizer",
+    "EdgeDiscriminator",
+    "CircuitAnalyzer",
+]
